@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #fff0f5;
+        color: #86264d;
+        font: 16px system-ui;
+      }
+      main {
+        max-width: 480px;
+        margin: 30px auto;
+        padding: 24px;
+      }
+      header {
+        text-align: center;
+      }
+      h1 {
+        font: bold italic 65px/0.85 cursive;
+        color: #d62968;
+        margin: 20px;
+      }
+      section {
+        background: white;
+        border: 1px solid #f0c5d6;
+        border-radius: 24px;
+        padding: 22px;
+        margin: 18px 0;
+        box-shadow: 0 8px 30px #b82c6410;
+      }
+      input,
+      button {
+        font: inherit;
+        border-radius: 12px;
+        padding: 13px;
+        width: 100%;
+        margin: 6px 0;
+      }
+      input {
+        border: 1px solid #e7b0c5;
+      }
+      button {
+        background: #d62968;
+        color: white;
+        border: 0;
+        cursor: pointer;
+        font-weight: bold;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      #hearts {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 8px;
+        text-align: center;
+      }
+      .heart {
+        position: relative;
+        font-size: 48px;
+        line-height: 1.1;
+        color: #e7a7bf;
+      }
+      .heart.on {
+        color: #d62968;
+      }
+      .heart small {
+        position: absolute;
+        inset: 18px 0 auto;
+        font-size: 11px;
+        color: #86264d;
+        font-weight: bold;
+      }
+      .heart.on small {
+        color: white;
+      }
+      #status {
+        min-height: 24px;
+      }
+      footer {
+        text-align: center;
+        font-size: 12px;
+      }
+      h2 {
+        margin: 0 0 12px;
+      }
+      #reward {
+        background: #fff0f5;
+        padding: 12px;
+        border-radius: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Lash<br />Way! 💎</h1>
+        <h2>Gracias por tu lealtad</h2>
+        <p>Acumula tus visitas y obtén un descuento</p>
+      </header>
+      <section>
+        <div id="access" hidden>
+          <label for="clave">Clave de acceso (solo la primera vez)</label
+          ><input id="clave" type="password" autocomplete="current-password" />
+        </div>
+        <label for="folio">Folio de la clienta</label
+        ><input id="folio" placeholder="LW-..." autocomplete="off" /><button
+          onclick="consultar()"
+        >
+          Consultar clienta
+        </button>
+        <details open>
+          <summary>Registrar nueva clienta</summary>
+          <input id="nombre" placeholder="Nombre" /><button onclick="alta()">
+            Crear folio
+          </button>
+        </details>
+      </section>
+      <p id="status" role="status"></p>
+      <section id="card" hidden>
+        <h2 id="client"></h2>
+        <p id="id"></p>
+        <h2 id="count"></h2>
+        <div id="hearts"></div>
+        <p id="reward"></p>
+        <button onclick="modificar('visita')">Registrar visita</button
+        ><button id="redeem" onclick="modificar('canjear')">
+          Canjear descuento
+        </button>
+      </section>
+      <footer>
+        Lash Way! · Tarjeta digital de lealtad
+        <p>
+          <button
+            id="logout"
+            type="button"
+            style="background: transparent; color: #86264d; font-size: 12px"
+            onclick="cerrar()"
+          >
+            Cerrar sesión
+          </button>
+        </p>
+      </footer>
+    </main>
+    <script>
+      const API_URL =
+        "https://script.google.com/macros/s/AKfycbx_yFxU4PovVzpSyMpa4UjJEt06rQdyVs0PAOJ0tA-idBUdTFnyk79nypNtl8DLpvh8/exec";
+      let current = null;
+      const $ = (id) => document.getElementById(id);
+      const STORAGE = "lashway.access.v1";
+      function readKey() {
+        try {
+          return localStorage.getItem(STORAGE) || "";
+        } catch {
+          return "";
+        }
+      }
+      $("clave").value = readKey();
+      $("access").hidden = !!$("clave").value;
+      $("logout").hidden = !$("clave").value;
+      function cerrar() {
+        try {
+          localStorage.removeItem(STORAGE);
+        } catch {}
+        $("clave").value = "";
+        $("access").hidden = false;
+        $("logout").hidden = true;
+        current = null;
+        $("card").hidden = true;
+        $("folio").value = "";
+        $("nombre").value = "";
+        $("status").textContent = "Sesión cerrada";
+      }
+      function busy(v) {
+        document.querySelectorAll("button").forEach((b) => (b.disabled = v));
+        if (!v) $("redeem").disabled = !current?.pendientes;
+      }
+      async function run(fn, ...args) {
+        busy(true);
+        $("status").textContent = "Procesando…";
+        try {
+          const url = API_URL;
+          if (
+            !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(
+              url,
+            )
+          )
+            throw Error("Introduce la URL /exec de Apps Script");
+          if (!$("clave").value) {
+            $("access").hidden = false;
+            $("clave").focus();
+            throw Error("Introduce la clave de acceso");
+          }
+          const payload = {
+            clave: $("clave").value,
+            accion: fn === "cambiar" ? args[1] : fn,
+            folio: fn === "alta" ? "" : args[0],
+            nombre: fn === "alta" ? args[0] : "",
+          };
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=UTF-8" },
+            body: JSON.stringify(payload),
+            redirect: "follow",
+          });
+          if (!res.ok) throw Error("HTTP " + res.status);
+          const c = await res.json();
+          if (!c.ok) {
+            if (c.error === "Clave incorrecta") {
+              try {
+                localStorage.removeItem(STORAGE);
+              } catch {}
+              $("clave").value = "";
+              $("access").hidden = false;
+              $("logout").hidden = true;
+            }
+            throw Error(c.error);
+          }
+          try {
+            localStorage.setItem(STORAGE, $("clave").value);
+            $("access").hidden = true;
+            $("logout").hidden = false;
+          } catch {}
+          render(c);
+          if (fn === "alta") $("nombre").value = "";
+          $("status").textContent = "Operación correcta";
+        } catch (e) {
+          $("status").textContent =
+            "Error: " +
+            e.message +
+            " — si registraste una visita, consulta el folio antes de reintentar.";
+        } finally {
+          busy(false);
+        }
+      }
+      function consultar() {
+        current = null;
+        $("card").hidden = true;
+        run("buscar", $("folio").value);
+      }
+      function alta() {
+        current = null;
+        $("card").hidden = true;
+        run("alta", $("nombre").value);
+      }
+      function modificar(a) {
+        if (
+          current &&
+          confirm(
+            a === "visita"
+              ? "¿Registrar una visita?"
+              : "¿Aplicar el descuento pendiente?",
+          )
+        )
+          run("cambiar", current.folio, a);
+      }
+      function render(c) {
+        current = c;
+        $("card").hidden = false;
+        $("folio").value = c.folio;
+        $("client").textContent = c.nombre;
+        $("id").textContent = c.folio;
+        $("count").textContent = c.visitas + " visitas acumuladas";
+        let n = c.visitas % 10 || (c.visitas ? 10 : 0);
+        $("hearts").replaceChildren();
+        for (let i = 1; i <= 10; i++) {
+          let d = document.createElement("div");
+          d.className = "heart" + (i <= n ? " on" : "");
+          d.textContent = i <= n ? "♥" : "♡";
+          let t = document.createElement("small");
+          t.textContent = i === 5 ? "10%" : i === 10 ? "15%" : "";
+          d.append(t);
+          $("hearts").append(d);
+        }
+        $("reward").textContent = c.pendientes
+          ? "Descuentos disponibles: " + c.pendientes
+          : "Próxima recompensa en " + (5 - (c.visitas % 5)) + " visitas";
+      }
+    </script>
+  </body>
+</html>
